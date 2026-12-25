@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#123b63">
+<title>Amla Boys School</title>
+<style>
+:root{--navy:#123b63;--blue:#1769aa;--bg:#f3f6fa;--ink:#172536;--muted:#667789;--line:#dce4ec;--white:#fff;--red:#b42318;--green:#137547}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+header{background:linear-gradient(120deg,#123b63,#1769aa);color:white;padding:22px 18px 26px;border-radius:0 0 22px 22px}
+header h1{font-size:22px;margin:0 0 5px}header p{margin:0;opacity:.85;font-size:13px}
+main{max-width:850px;margin:auto;padding:16px}
+.card{background:white;border:1px solid var(--line);border-radius:15px;padding:16px;margin:12px 0;box-shadow:0 3px 12px #102a4308}
+h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:0 0 8px}
+input,select,textarea,button{font:inherit;width:100%;padding:12px;border:1px solid #cbd6e1;border-radius:10px;margin:5px 0;background:white;color:var(--ink)}
+button{background:var(--blue);color:white;border:0;font-weight:650;cursor:pointer}
+button.secondary{background:#e9f1f8;color:var(--navy)}button.danger{background:#fff0ef;color:var(--red)}
+button.small{width:auto;padding:8px 12px;font-size:13px;margin-right:5px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:120px}
+.tabs{display:flex;gap:7px;overflow:auto;padding:8px 0}.tabs button{white-space:nowrap;width:auto;padding:9px 13px}
+.muted{color:var(--muted);font-size:13px}.hidden{display:none!important}.item{padding:12px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.pill{display:inline-block;border-radius:99px;background:#e8f2fb;color:#14558b;padding:4px 9px;font-size:12px}
+.status{padding:10px;border-radius:10px;background:#fff8e6;color:#805b00;font-size:13px;margin:10px 0}
+.error{color:var(--red)}.success{color:var(--green)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+.stat{background:#f1f6fb;padding:14px;border-radius:12px}.stat b{display:block;font-size:22px;color:var(--navy)}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+</style>
+</head>
+<body>
+<header><h1>Amla Boys School</h1><p>School Management • Student Portal</p></header>
+<main>
+<section id="login" class="card">
+<h2>Sign in</h2><p class="muted">Use the account provided by your school.</p>
+<input id="email" type="email" autocomplete="username" placeholder="Email or student account email">
+<input id="password" type="password" autocomplete="current-password" placeholder="Password">
+<button id="loginBtn">Sign in</button><p id="loginMsg" class="muted"></p>
+</section>
+<section id="app" class="hidden">
+<div class="card">
+<div class="row" style="align-items:center"><div><h2 id="welcome">Welcome</h2><span id="role" class="pill"></span></div><div style="text-align:right"><button class="small secondary" id="logout">Sign out</button></div></div>
+<div id="notice" class="status hidden"></div>
+<div class="tabs" id="tabs"></div>
+<div id="view"></div>
+</div>
+</section>
+</main>
+<footer>Amla Boys School • Powered by Firebase</footer>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import {getFirestore,doc,getDoc,collection,addDoc,getDocs,query,where,orderBy,limit,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+
+const firebaseConfig={
+ apiKey:"AIzaSyBpTsNGEE27dMsXKhEeYXMbHSRStuIBjOM",
+ authDomain:"amla-biys-school.firebaseapp.com",
+ projectId:"amla-biys-school-erp",
+ storageBucket:"amla-biys-school-erp.firebasestorage.app",
+ messagingSenderId:"567485183236",
+ appId:"1:567485183236:web:9f66f145bf246109fc0c51",
+ measurementId:"G-7RC6FW1DXR"
+};
+const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
+const $=id=>document.getElementById(id);
+let currentUser=null,profile=null,activeTab="";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function msg(t,kind=""){ $("loginMsg").className=kind; $("loginMsg").textContent=t; }
+function notice(t){$("notice").textContent=t;$("notice").classList.remove("hidden")}
+function showLogin(){ $("login").classList.remove("hidden");$("app").classList.add("hidden"); }
+function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
+async function loadProfile(user){
+ const snap=await getDoc(doc(db,"users",user.uid));
+ if(!snap.exists()) throw new Error("Your school user profile was not found. Contact the administrator.");
+ const p=snap.data();
+ if(p.approved!==true || p.active!==true) throw new Error("Your account is not approved or is inactive. Contact the administrator.");
+ if(!["admin","teacher","student"].includes(p.role)) throw new Error("Your account has an unsupported role.");
+ return p;
+}
+$("loginBtn").onclick=async()=>{
+ const email=$("email").value.trim(),password=$("password").value;
+ if(!email||!password)return msg("Enter your email and password.","error");
+ $("loginBtn").disabled=true;msg("Signing in…");
+ try{await signInWithEmailAndPassword(auth,email,password)}catch(e){msg(friendly(e),"error")}
+ finally{$("loginBtn").disabled=false}
+};
+function friendly(e){return e.code==="auth/invalid-credential"?"Incorrect email or password.":(e.message||"Sign-in failed.");}
+$("logout").onclick=()=>signOut(auth);
+onAuthStateChanged(auth,async user=>{
+ if(!user){currentUser=null;profile=null;showLogin();return}
+ try{
+  currentUser=user;profile=await loadProfile(user);showApp();
+  $("welcome").textContent=profile.name||profile.studentName||user.email;
+  $("role").textContent=profile.role.toUpperCase();
+  buildTabs();
+ }catch(e){notice(e.message);await signOut(auth);msg(e.message,"error")}
+});
+function buildTabs(){
+ const items=profile.role==="admin"?["Overview","Students","Teachers","Announcements","Results"]:
+ profile.role==="teacher"?["Overview","Students","Attendance","Announcements"]:
+ ["My Results","Announcements"];
+ $("tabs").innerHTML=items.map(x=>`<button class="secondary" data-tab="${x}">${x}</button>`).join("");
+ $("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
+ openTab(items[0]);
+}
+async function openTab(tab){
+ activeTab=tab;$("view").innerHTML="<p class='muted'>Loading…</p>";
+ try{
+  if(tab==="Overview")return overview();
+  if(tab==="Students")return students();
+  if(tab==="Teachers")return teachers();
+  if(tab==="Attendance")return attendance();
+  if(tab==="Announcements")return announcements();
+  if(tab==="Results")return resultsAdmin();
+  if(tab==="My Results")return myResults();
+ }catch(e){$("view").innerHTML=`<p class="error">${esc(e.message)}</p><p class="muted">If access is denied, the Firestore rules need to allow this role for this operation.</p>`}
+}
+async function overview(){
+ let html=`<h2>Dashboard</h2><div class="grid"><div class="stat"><b>${esc(profile.role)}</b><span class="muted">Your role</span></div><div class="stat"><b>Online</b><span class="muted">Firebase connected</span></div></div><p class="muted">Use the tabs above to open your authorized school features.</p>`;
+ if(profile.role==="admin"){
+  const [s,t,r,a]=await Promise.all([getDocs(collection(db,"students")),getDocs(collection(db,"teachers")),getDocs(collection(db,"results")),getDocs(collection(db,"announcements"))]);
+  html=`<h2>Administrator dashboard</h2><div class="grid">${[["Students",s.size],["Teachers",t.size],["Result records",r.size],["Announcements",a.size]].map(x=>`<div class="stat"><b>${x[1]}</b><span class="muted">${x[0]}</span></div>`).join("")}</div>`;
+ }else if(profile.role==="student"){
+  html=`<h2>Student dashboard</h2><p>Student ID: <b>${esc(profile.studentId||"Not assigned")}</b></p><p class="muted">Open My Results to view published examination results.</p>`;
+ }else html=`<h2>Teacher dashboard</h2><p class="muted">View student records and record attendance where your account has permission.</p>`;
+ $("view").innerHTML=html;
+}
+async function students(){
+ const snap=await getDocs(query(collection(db,"students"),limit(300)));
+ let html=`<h2>Students</h2>`;
+ if(profile.role==="admin")html+=`<form id="studentForm" class="card"><h3>Add student record</h3><input name="studentId" required placeholder="Student ID / roll number"><input name="name" required placeholder="Full name"><input name="className" required placeholder="Class / grade"><button>Add student</button></form>`;
+ html+=snap.empty?"<p class='muted'>No student records found.</p>":snap.docs.map(d=>{let x=d.data();return `<div class="item"><b>${esc(x.name)}</b><div class="muted">ID: ${esc(x.studentId||d.id)} • ${esc(x.className||"")}</div></div>`}).join("");
+ $("view").innerHTML=html;
+ const f=$("studentForm");if(f)f.onsubmit=async e=>{e.preventDefault();let x=Object.fromEntries(new FormData(f));x.createdAt=serverTimestamp();x.createdBy=currentUser.uid;await addDoc(collection(db,"students"),x);openTab("Students")};
+}
+async function teachers(){
+ const snap=await getDocs(query(collection(db,"teachers"),limit(300)));
+ let html=`<h2>Teachers</h2><p class="muted">Teacher profile records. Login accounts and roles are managed securely in Firebase Authentication.</p>`;
+ if(profile.role==="admin")html+=`<form id="teacherForm" class="card"><h3>Add teacher record</h3><input name="name" required placeholder="Teacher full name"><input name="subject" placeholder="Subject"><input name="className" placeholder="Assigned class"><button>Add teacher</button></form>`;
+ html+=snap.empty?"<p class='muted'>No teacher records found.</p>":snap.docs.map(d=>{let x=d.data();return `<div class="item"><b>${esc(x.name)}</b><div class="muted">${esc(x.subject||"")} • ${esc(x.className||"")}</div></div>`}).join("");
+ $("view").innerHTML=html;const f=$("teacherForm");if(f)f.onsubmit=async e=>{e.preventDefault();let x=Object.fromEntries(new FormData(f));x.createdAt=serverTimestamp();await addDoc(collection(db,"teachers"),x);openTab("Teachers")};
+}
+async function announcements(){
+ const snap=await getDocs(query(collection(db,"announcements"),orderBy("createdAt","desc"),limit(100)));
+ let html=`<h2>Announcements</h2>`;
+ if(profile.role==="admin")html+=`<form id="announceForm" class="card"><textarea name="text" required placeholder="Write school announcement"></textarea><button>Publish announcement</button></form>`;
+ html+=snap.empty?"<p class='muted'>No announcements.</p>":snap.docs.map(d=>{let x=d.data();return `<div class="item"><b>${esc(x.title||"School announcement")}</b><p>${esc(x.text||x.message||"")}</p><span class="muted">${x.createdAt?.toDate?.().toLocaleString?.()||""}</span></div>`}).join("");
+ $("view").innerHTML=html;const f=$("announceForm");if(f)f.onsubmit=async e=>{e.preventDefault();await addDoc(collection(db,"announcements"),{title:"School announcement",text:new FormData(f).get("text"),createdAt:serverTimestamp(),createdBy:currentUser.uid,published:true});openTab("Announcements")};
+}
+async function resultsAdmin(){
+ const snap=await getDocs(query(collection(db,"results"),orderBy("createdAt","desc"),limit(150)));
+ let html=`<h2>Examination results</h2><form id="resultForm" class="card"><h3>Publish result</h3><input name="studentId" required placeholder="Student ID (must match studentIdIndex)"><input name="studentName" required placeholder="Student full name"><input name="className" required placeholder="Class"><input name="term" value="Annual Examination" required placeholder="Exam / term"><input name="subject" required placeholder="Subject"><input name="marks" type="number" min="0" max="100" step="0.01" required placeholder="Marks out of 100"><input name="remarks" placeholder="Remarks (optional)"><button>Publish result</button></form>`;
+ html+=snap.empty?"<p class='muted'>No results yet.</p>":snap.docs.map(d=>{let x=d.data();return `<div class="item"><b>${esc(x.studentName||x.studentId)}</b><div>${esc(x.subject)} • ${esc(x.term)} • <b>${esc(x.marks)}</b>/100</div><span class="muted">${esc(x.className||"")} ${x.published?"• Published":"• Draft"}</span></div>`}).join("");
+ $("view").innerHTML=html;$("resultForm").onsubmit=async e=>{e.preventDefault();let x=Object.fromEntries(new FormData(e.target));x.marks=Number(x.marks);x.published=true;x.createdAt=serverTimestamp();x.createdBy=currentUser.uid;
+ const index=await getDoc(doc(db,"studentIdIndex",String(x.studentId).toLowerCase()));if(!index.exists())throw new Error("No student account is linked to this Student ID in studentIdIndex.");
+ x.ownerUid=index.data().uid||index.data().ownerUid;if(!x.ownerUid)throw new Error("The studentIdIndex record has no uid field.");
+ await addDoc(collection(db,"results"),x);openTab("Results")};
+}
+async function myResults(){
+ const studentId=profile.studentId;if(!studentId)throw new Error("Your account has no studentId assigned. Contact the administrator.");
+ const snap=await getDocs(query(collection(db,"results"),where("ownerUid","==",currentUser.uid),where("published","==",true),limit(200)));
+ let html=`<h2>My examination results</h2><p class="muted">Student ID: ${esc(studentId)}</p>`;
+ html+=snap.empty?"<p class='muted'>No published results are available yet.</p>":snap.docs.map(d=>{let x=d.data();return `<div class="item"><b>${esc(x.subject)}</b><div>${esc(x.term)} • ${esc(x.className||"")}</div><h3>${esc(x.marks)} / 100</h3>${x.remarks?`<p class="muted">${esc(x.remarks)}</p>`:""}</div>`}).join("");
+ $("view").innerHTML=html;
+}
+async function attendance(){
+ const snap=await getDocs(query(collection(db,"students"),limit(300)));
+ const docs=snap.docs;
+ let html=`<h2>Attendance</h2><form id="attendanceForm"><input name="date" type="date" required><select name="className" required><option value="">Select class</option>${[...new Set(docs.map(d=>d.data().className).filter(Boolean))].map(x=>`<option>${esc(x)}</option>`).join("")}</select><div id="attendanceStudents"></div><button>Save attendance</button></form>`;
+ $("view").innerHTML=html;const f=$("attendanceForm"),sel=f.className,box=$("attendanceStudents");
+ function render(){box.innerHTML=docs.filter(d=>d.data().className===sel.value).map(d=>`<label class="item" style="display:block"><input type="checkbox" name="present" value="${esc(d.id)}" checked style="width:auto"> ${esc(d.data().name)} (${esc(d.data().studentId||d.id)})</label>`).join("")}
+ sel.onchange=render;render();
+ f.onsubmit=async e=>{e.preventDefault();const date=f.date.value,className=sel.value,present=new Set([...f.querySelectorAll('[name=present]:checked')].map(x=>x.value));const batch=docs.filter(d=>d.data().className===className).map(d=>({studentDocId:d.id,studentId:d.data().studentId||d.id,name:d.data().name,present:present.has(d.id)}));await addDoc(collection(db,"attendance"),{date,className,records:batch,createdAt:serverTimestamp(),createdBy:currentUser.uid});box.insertAdjacentHTML("beforeend","<p class='success'>Attendance saved.</p>")};
+}
+</script>
+</body></html>
